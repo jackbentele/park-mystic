@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Park Mystic</title>
+    <meta name="description" content="Where you can leave your car in Los Angeles and West Hollywood without a street-sweeping or permit ticket." />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Park Mystic" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  </head>
+  <body>
+    <div id="map" aria-label="Map of street sweeping and permit parking"></div>
+
+    <header class="topbar">
+      <form id="search" class="search" role="search" autocomplete="off">
+        <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 13 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="q" type="search" placeholder="Where are you parking?" enterkeyhint="search" aria-label="Search for an address or place" />
+        <ul id="results" class="results" role="listbox" hidden></ul>
+      </form>
+      <button id="locate" class="round-btn" type="button" aria-label="Use my location">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+      </button>
+    </header>
+
+    <section id="sheet" class="sheet">
+      <button id="sheet-handle" class="handle" type="button" aria-label="Show or hide the panel"><span></span></button>
+
+      <div id="stay-view">
+        <div class="stay-head">
+          <div>
+            <p class="eyebrow">Parking until</p>
+            <p class="until"><span id="end-label"></span></p>
+          </div>
+          <button id="open-settings" class="round-btn small" type="button" aria-label="Settings and data sources">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          </button>
+        </div>
+
+        <div id="chips" class="chips" role="group" aria-label="Return day"></div>
+        <div id="end-edit" class="edit-row" hidden>
+          <label>Return <input id="end-input" type="datetime-local" /></label>
+        </div>
+
+        <div class="stay-meta">
+          <label class="time-pick">Back by
+            <select id="end-time" aria-label="Return time">
+              <option value="480">8 am</option>
+              <option value="720">noon</option>
+              <option value="1080">6 pm</option>
+              <option value="1260">9 pm</option>
+              <option value="1439">end of day</option>
+            </select>
+          </label>
+          <span class="sep">·</span>
+          <span id="stay-length"></span>
+        </div>
+        <div class="stay-meta">
+          <span id="start-label"></span>
+          <button id="start-change" class="link" type="button">Change</button>
+        </div>
+        <div id="start-edit" class="edit-row" hidden>
+          <label>Start <input id="start-input" type="datetime-local" /></label>
+          <button id="start-now" class="link" type="button">Use now</button>
+        </div>
+
+        <p id="permit-hint" class="note" hidden>Have a West Hollywood residential permit? <button id="permit-hint-open" class="link" type="button">Add it</button> so your district's blocks count as open to you.</p>
+        <p id="warn72" class="warn" hidden>Over 72 hours. LA and West Hollywood can ticket or tow a car left in one spot that long, whatever the sweeping schedule.</p>
+        <p id="holidays" class="note"></p>
+
+        <div class="summary-row">
+          <div id="summary" class="summary"></div>
+          <p id="radius-note" class="muted"></p>
+        </div>
+
+        <h2 id="best-title" class="list-title"></h2>
+        <ol id="best" class="list"></ol>
+      </div>
+
+      <div id="detail-view" hidden>
+        <button id="back" class="link back" type="button">← All spots</button>
+        <article id="detail" class="detail"></article>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+
+    <dialog id="settings" class="settings">
+      <form method="dialog">
+        <h2>Settings</h2>
+        <label class="field">Your residential permit
+          <input id="permit" type="text" inputmode="text" autocapitalize="characters" placeholder="e.g. 3R" maxlength="6" />
+          <small>West Hollywood blocks in your district count as open to you. Leave empty if you have none.</small>
+        </label>
+        <label class="field">Nearby means within
+          <select id="radius">
+            <option value="250">250 m</option>
+            <option value="400">400 m</option>
+            <option value="800">800 m</option>
+            <option value="1500">1.5 km</option>
+          </select>
+        </label>
+
+        <h3>How to read the map</h3>
+        <ul class="legend">
+          <li><i style="background:#00A383"></i><span><b>Clear</b> No sweep during your whole stay, and no permit rule against you.</span></li>
+          <li><i class="dashed" style="background:#D7263D"></i><span><b>Swept</b> Swept while you're parked. Curbs are dashed and labeled with the day.</span></li>
+          <li><i style="background:#E89B00"></i><span><b>Check</b> Probably fine, but something is uncertain. Tap for the reason.</span></li>
+          <li><i style="background:#3B4252"></i><span><b>Permit only</b> Another district's permit hours overlap your stay.</span></li>
+          <li><i style="background:#9AA1AD"></i><span><b>No data</b> The city has no schedule for this block.</span></li>
+        </ul>
+        <p class="muted">Green only means certain. Anything less, like an unconfirmed holiday or two city maps that disagree, shows as Check. Posted signs are the final word.</p>
+
+        <h3>Data</h3>
+        <dl id="data-info" class="data-info"></dl>
+        <button id="check-updates" class="secondary" type="button">Check LA for newer data</button>
+        <p id="update-result" class="muted" aria-live="polite"></p>
+
+        <button id="settings-done" class="primary" value="done">Done</button>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

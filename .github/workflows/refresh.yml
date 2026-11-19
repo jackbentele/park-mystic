@@ -1,0 +1,85 @@
+name: Refresh city data
+
+# Every Monday morning (Pacific): re-copy both cities' data, re-run every check,
+# publish if anything changed, and open an issue when something needs a person.
+on:
+  schedule:
+    - cron: '17 14 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Copy and check the city data
+        run: |
+          set -o pipefail
+          npm run refresh 2>&1 | tee refresh.log
+
+      - name: Run the tests against the new data
+        run: npm test
+
+      - id: commit
+        name: Commit changed data
+        run: |
+          if git diff --quiet -- public/data; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data
+          git commit -m "Refresh city data"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Look for new holiday calendars
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm run --silent watch-calendars > reminders.json || echo '[]' > reminders.json
+          jq -c '.[]' reminders.json | while read -r item; do
+            title=$(jq -r .title <<<"$item")
+            if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
+              gh issue create --title "$title" --body "$(jq -r .body <<<"$item")"
+            fi
+          done
+
+      - name: Open an issue if the refresh failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Weekly data refresh failed"
+          if [ -n "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then exit 0; fi
+          {
+            echo "The weekly refresh stopped instead of publishing data it couldn't vouch for. The live app keeps the last good copy."
+            echo
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            echo '```'
+            tail -n 40 refresh.log 2>/dev/null || echo "(no log)"
+            echo '```'
+          } > body.md
+          gh issue create --title "$title" --body-file body.md
+
+  deploy:
+    needs: refresh
+    if: needs.refresh.outputs.changed == 'true'
+    uses: ./.github/workflows/deploy.yml

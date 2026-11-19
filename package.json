@@ -1,0 +1,29 @@
+{
+  "name": "park-mystic",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Personal street-sweeping and permit-parking map for Los Angeles and West Hollywood",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc",
+    "refresh": "node scripts/refresh.ts",
+    "watch-calendars": "node scripts/watch-calendars.ts"
+  },
+  "dependencies": {
+    "maplibre-gl": "6.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "polyclip-ts": "0.16.8",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

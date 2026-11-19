@@ -1,0 +1,42 @@
+{
+  "city": "la",
+  "label": "City of Los Angeles",
+  "observedShift": true,
+  "keepActualDay": false,
+  "rules": [
+    { "name": "New Year's Day", "type": "fixed", "month": 1, "day": 1 },
+    { "name": "Martin Luther King Jr. Day", "type": "nth", "month": 1, "weekday": 1, "n": 3 },
+    { "name": "Presidents' Day", "type": "nth", "month": 2, "weekday": 1, "n": 3 },
+    { "name": "Cesar Chavez Day", "type": "last", "month": 3, "weekday": 1 },
+    { "name": "Memorial Day", "type": "last", "month": 5, "weekday": 1 },
+    { "name": "Juneteenth", "type": "fixed", "month": 6, "day": 19 },
+    { "name": "Independence Day", "type": "fixed", "month": 7, "day": 4 },
+    { "name": "Labor Day", "type": "nth", "month": 9, "weekday": 1, "n": 1 },
+    { "name": "Indigenous Peoples' Day", "type": "nth", "month": 10, "weekday": 1, "n": 2 },
+    { "name": "Veterans Day", "type": "fixed", "month": 11, "day": 11 },
+    { "name": "Thanksgiving", "type": "nth", "month": 11, "weekday": 4, "n": 4 },
+    { "name": "Day after Thanksgiving", "type": "dayAfter", "of": "Thanksgiving" },
+    { "name": "Christmas Day", "type": "fixed", "month": 12, "day": 25 }
+  ],
+  "verified": {
+    "2026": {
+      "source": "https://streetsla.lacity.org/sites/default/files/2025-12/Sweeping2026.pdf",
+      "checked": "2026-11-16",
+      "dates": [
+        { "date": "2026-01-01", "name": "New Year's Day" },
+        { "date": "2026-01-19", "name": "Martin Luther King Jr. Day" },
+        { "date": "2026-02-16", "name": "Presidents' Day" },
+        { "date": "2026-03-30", "name": "Cesar Chavez Day" },
+        { "date": "2026-05-25", "name": "Memorial Day" },
+        { "date": "2026-06-19", "name": "Juneteenth" },
+        { "date": "2026-07-03", "name": "Independence Day (observed)" },
+        { "date": "2026-09-07", "name": "Labor Day" },
+        { "date": "2026-10-12", "name": "Indigenous Peoples' Day" },
+        { "date": "2026-11-11", "name": "Veterans Day" },
+        { "date": "2026-11-26", "name": "Thanksgiving" },
+        { "date": "2026-11-27", "name": "Day after Thanksgiving" },
+        { "date": "2026-12-25", "name": "Christmas Day" }
+      ]
+    }
+  }
+}

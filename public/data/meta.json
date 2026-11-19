@@ -1,0 +1,61 @@
+{
+ "generated": "2026-11-19T21:24:01.889Z",
+ "la": {
+  "sweeping": {
+   "name": "StreetsLA posted street sweeping routes",
+   "url": "https://services1.arcgis.com/PTh9WC0Sf2WS7AAq/ArcGIS/rest/services/Posted_Street_Sweeping_Routes_Update/FeatureServer/0",
+   "lastEdited": "2026-10-19T22:30:38.538Z",
+   "records": 871,
+   "hash": "59ce50bd7ae58f17"
+  },
+  "ppd": {
+   "name": "LADOT Preferential Parking Districts",
+   "url": "https://data.lacity.org/resource/s3st-6nwi.geojson",
+   "lastEdited": "2015-08-13T13:17:55.000Z",
+   "records": 155,
+   "hash": "53d9429fd83d8053",
+   "note": "District outlines only; LADOT does not publish the hours"
+  }
+ },
+ "weho": {
+  "sweeping": {
+   "name": "West Hollywood street sweeping",
+   "url": "https://gis.weho.org/arcgis/rest/services/DPW/Street_Sweeping/MapServer",
+   "lastEdited": null,
+   "records": 718,
+   "hash": "86dcd6f2b7f88eb7",
+   "note": "Traced from the city's street sweeping maps, last updated Jan 24, 2008"
+  },
+  "permits": {
+   "name": "West Hollywood residential permit hours",
+   "url": "https://gis.weho.org/arcgis/rest/services/Parking/ParkingPermit_EnforcementHrs/MapServer/0",
+   "lastEdited": null,
+   "records": 420,
+   "hash": "7ed9e336b6889420"
+  },
+  "lookup": {
+   "name": "West Hollywood address lookup (cross-check)",
+   "url": "https://gis.weho.org/arcgis/rest/services/OnlineLookups/MapServer/3",
+   "lastEdited": null,
+   "records": 439,
+   "hash": "156bad81dd32a1ce"
+  },
+  "centerlines": {
+   "name": "West Hollywood street centerlines",
+   "url": "https://gis.weho.org/arcgis/rest/services/OnlineLookups/MapServer/2",
+   "lastEdited": null,
+   "records": 737,
+   "hash": "608136eab34e9589"
+  }
+ },
+ "checks": [
+  "LA: 871 route sides from \"Biweekly_Posted_Routes_20261019\"",
+  "LA: 1 sides flagged",
+  "LA: 154 permit districts; 230 route sides split at district edges into 1358 parts",
+  "WeHo: 1000 curbs (954 swept, 46 permit-only blocks with no sweep line)",
+  "WeHo: 1 curbs where the lookup layer disagrees on the day",
+  "WeHo: 9 odd/even side conflicts between permit and street layers",
+  "WeHo: 5 permit blocks matched by street name and side rather than exact geometry",
+  "WeHo: 19 curbs without a street name"
+ ]
+}
