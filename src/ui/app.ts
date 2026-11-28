@@ -1,16 +1,16 @@
 import laHolidays from '../../config/holidays.la.json' with { type: 'json' };
 import wehoHolidays from '../../config/holidays.weho.json' with { type: 'json' };
 import {
-  dayFromYMD, dayOfMoment, formatDay, formatMoment, formatTime, isoDate, laNow, minutesOfMoment, moment, weekdayOf, ymd,
-  WEEKDAY_SHORT, MINUTES_PER_DAY,
+  dayFromYMD, dayOfMoment, formatDay, formatMoment, formatTime, formatTimeRange, isoDate, laNow, minutesOfMoment, moment,
+  weekdayOf, ymd, WEEKDAY_SHORT, MINUTES_PER_DAY,
 } from '../engine/calendar.ts';
 import { HolidayCalendar, type HolidayConfig } from '../engine/holidays.ts';
 import { describeSchedule } from '../engine/schedule.ts';
-import type { Stay } from '../engine/sweeps.ts';
+import type { Stay, SweepEvent } from '../engine/sweeps.ts';
 import { sweepLabel, type Status, type Verdict } from '../engine/verdict.ts';
 import { toLonLat, type LonLat } from '../sources/geo.ts';
 import type { CurbCollection, CurbProps, DataMeta } from '../sources/model.ts';
-import { evaluate, nearby, stayLength, type Evaluation, type Item } from './evaluate.ts';
+import { distanceTo, evaluate, HERE_M, nearby, stayLength, type Evaluation, type Item } from './evaluate.ts';
 import { COLORS, MapView } from './map.ts';
 import { searchPlaces, type Place } from './search.ts';
 import { loadSettings, saveSettings, type Settings } from './store.ts';
@@ -18,6 +18,19 @@ import { loadSettings, saveSettings, type Settings } from './store.ts';
 const DEFAULT_SPOT: LonLat = [-118.3617, 34.0905]; // Fairfax Ave & Santa Monica Blvd
 const STATUS_WORD: Record<Status, string> = { clear: 'Clear', swept: 'Swept', check: 'Check', blocked: 'Permit only', nodata: 'No data' };
 const SEVENTY_TWO_HOURS = 72 * 60;
+const END_OF_DAY = MINUTES_PER_DAY - 1;
+const TIME_PRESETS: [number, string][] = [[480, '8 am'], [720, 'Noon'], [1080, '6 pm'], [1260, '9 pm'], [END_OF_DAY, 'End of day']];
+const PICKER_DAYS = 14;
+
+/** The full key, in the color sheet. The pill on the map shows the first four. */
+const LEGEND: { status: Status; title: string; text: string; dashed?: boolean }[] = [
+  { status: 'clear', title: 'Clear', text: 'No sweep during your whole stay, and no permit rule against you.' },
+  { status: 'check', title: 'Check', text: 'Probably fine, but something is uncertain. Tap the curb for the reason.' },
+  { status: 'swept', title: 'Swept', text: "Swept while you're parked. West Hollywood curbs are dashed and labeled with the day.", dashed: true },
+  { status: 'blocked', title: 'Permit only', text: "Another district's permit hours overlap your stay." },
+  { status: 'nodata', title: 'No data', text: 'The city has no schedule for this block.' },
+];
+const KEY_WORD: Partial<Record<Status, string>> = { clear: 'Clear', check: 'Check', swept: 'Swept', blocked: 'Permit' };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -35,9 +48,25 @@ function fromInput(v: string): number | null {
   return moment(dayFromYMD(+m[1]!, +m[2]!, +m[3]!), +m[4]! * 60 + +m[5]!);
 }
 
+function timeWord(mins: number): string {
+  return mins === END_OF_DAY ? 'end of day' : formatTime(mins);
+}
+
 function returnLabel(m: number): string {
-  const mins = minutesOfMoment(m);
-  return `${formatDay(dayOfMoment(m))} · ${mins === MINUTES_PER_DAY - 1 ? 'end of day' : formatTime(mins)}`;
+  return `${formatDay(dayOfMoment(m))} · ${timeWord(minutesOfMoment(m))}`;
+}
+
+function distWord(d: number): string {
+  return d <= HERE_M ? 'Here' : `${Math.round(d / 10) * 10} m`;
+}
+
+function eventDay(e: SweepEvent): string {
+  return formatDay(dayOfMoment(e.start));
+}
+
+function eventHours(e: SweepEvent): string {
+  const start = minutesOfMoment(e.start);
+  return formatTimeRange(start, start + (e.end - e.start));
 }
 
 export class App {
@@ -62,7 +91,7 @@ export class App {
 
     const now = laNow();
     const saved = this.settings.end;
-    this.end = saved && saved > now + 30 ? saved : moment(dayOfMoment(now) + 1, MINUTES_PER_DAY - 1);
+    this.end = saved && saved > now + 30 ? saved : moment(dayOfMoment(now) + 1, END_OF_DAY);
 
     const base = import.meta.env.BASE_URL;
     const get = (f: string) => fetch(`${base}data/${f}`).then((r) => { if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`); return r.json(); });
@@ -82,6 +111,7 @@ export class App {
     if (import.meta.env.DEV) (window as unknown as { pm: App }).pm = this; // console access while developing
 
     // Answer first; the map catches up when its style and tiles arrive.
+    this.renderKey();
     this.wireControls();
     this.trackPanel();
     this.recompute();
@@ -122,42 +152,111 @@ export class App {
     this.recompute();
   }
 
+  /** Move the return to `day` at `mins`, never to or before the start. */
+  private tryEnd(day: number, mins: number): void {
+    const start = this.stay().start;
+    if (moment(day, mins) <= start) mins = END_OF_DAY;
+    if (moment(day, mins) <= start) return;
+    this.setEnd(moment(day, mins));
+  }
+
   private select(key: string | null): void {
     this.mapView.select(key, this.selected);
     this.selected = key;
     $('stay-view').hidden = key !== null;
     $('detail-view').hidden = key === null;
-    $('sheet').classList.remove('collapsed');
+    $('sheet-body').scrollTop = 0;
     if (key) this.renderDetail(key);
+  }
+
+  private setOpen(open: boolean): void {
+    $('sheet').classList.toggle('open', open);
+    const handle = $('sheet-handle');
+    handle.setAttribute('aria-expanded', String(open));
+    handle.setAttribute('aria-label', open ? 'Show less' : 'Show more');
+    if (!open) $('sheet-body').scrollTop = 0;
   }
 
   // ---------- controls
 
   private wireControls(): void {
-    $('sheet-handle').addEventListener('click', () => $('sheet').classList.toggle('collapsed'));
+    const sheet = $('sheet');
+    const handle = $('sheet-handle');
+    // Tap the handle to toggle; swipe it up or down to open or close.
+    let downY: number | null = null;
+    let swiped = false;
+    handle.addEventListener('pointerdown', (e) => { downY = e.clientY; swiped = false; handle.setPointerCapture(e.pointerId); });
+    handle.addEventListener('pointerup', (e) => {
+      if (downY === null) return;
+      const dy = e.clientY - downY;
+      downY = null;
+      if (Math.abs(dy) > 24) { swiped = true; this.setOpen(dy < 0); }
+    });
+    handle.addEventListener('click', () => { if (!swiped) this.setOpen(!sheet.classList.contains('open')); swiped = false; });
+    $('answer-more').addEventListener('click', () => this.setOpen(true));
     $('back').addEventListener('click', () => this.select(null));
 
-    $('chips').addEventListener('click', (e) => {
+    for (const id of ['answer-list', 'more-list']) {
+      $(id).addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-key]');
+        if (btn) { this.select(btn.dataset.key!); this.focusItem(btn.dataset.key!); }
+      });
+    }
+
+    $('locate').addEventListener('click', () => this.locate());
+    this.wireSearch();
+    this.wireWhen();
+    this.wireDialogs();
+  }
+
+  private wireWhen(): void {
+    const dlg = $<HTMLDialogElement>('when');
+    $('stay-row').addEventListener('click', () => {
+      $('start-edit').hidden = true;
+      $('end-date').hidden = true;
+      $('end-time').hidden = true;
+      this.renderWhen();
+      dlg.showModal();
+    });
+
+    $('days').addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-day]');
-      if (!btn) return;
-      if (btn.dataset.day === 'pick') {
-        const input = $<HTMLInputElement>('end-input');
-        input.value = toInput(this.end);
-        $('end-edit').hidden = false;
+      if (btn && !btn.disabled) this.tryEnd(Number(btn.dataset.day), minutesOfMoment(this.end));
+    });
+    $('times').addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-min]');
+      if (!btn || btn.disabled) return;
+      if (btn.dataset.min === 'other') {
+        const input = $<HTMLInputElement>('end-time');
+        const mins = minutesOfMoment(this.end);
+        input.value = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+        input.hidden = false;
         input.focus();
         try { input.showPicker(); } catch { /* not supported everywhere */ }
         return;
       }
-      const day = Number(btn.dataset.day);
-      this.setEnd(moment(day, minutesOfMoment(this.end)));
+      const m = moment(dayOfMoment(this.end), Number(btn.dataset.min));
+      if (m > this.stay().start) this.setEnd(m);
     });
-    $<HTMLInputElement>('end-input').addEventListener('change', (e) => {
-      const m = fromInput((e.target as HTMLInputElement).value);
-      if (m !== null) this.setEnd(m);
+    $<HTMLInputElement>('end-time').addEventListener('change', (e) => {
+      const m = /^(\d{2}):(\d{2})/.exec((e.target as HTMLInputElement).value);
+      if (!m) return;
+      const at = moment(dayOfMoment(this.end), +m[1]! * 60 + +m[2]!);
+      if (at > this.stay().start) this.setEnd(at);
+      else this.toast('That time is before you park.');
     });
-    $<HTMLSelectElement>('end-time').addEventListener('change', (e) => {
-      const mins = Number((e.target as HTMLSelectElement).value);
-      this.setEnd(moment(dayOfMoment(this.end), mins));
+
+    $('later-date').addEventListener('click', () => {
+      const input = $<HTMLInputElement>('end-date');
+      input.value = isoDate(dayOfMoment(this.end));
+      input.min = isoDate(dayOfMoment(this.stay().start));
+      input.hidden = false;
+      input.focus();
+      try { input.showPicker(); } catch { /* not supported everywhere */ }
+    });
+    $<HTMLInputElement>('end-date').addEventListener('change', (e) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((e.target as HTMLInputElement).value);
+      if (m) this.tryEnd(dayFromYMD(+m[1]!, +m[2]!, +m[3]!), minutesOfMoment(this.end));
     });
 
     $('start-change').addEventListener('click', () => {
@@ -169,22 +268,45 @@ export class App {
     $<HTMLInputElement>('start-input').addEventListener('change', (e) => {
       const m = fromInput((e.target as HTMLInputElement).value);
       this.start = m !== null && m > laNow() + 5 ? m : null;
-      this.recompute();
+      const start = this.stay().start;
+      // A start after the old return pushes the return to the end of the next day.
+      if (this.end <= start) this.setEnd(moment(dayOfMoment(start) + 1, END_OF_DAY));
+      else this.recompute();
     });
     $('start-now').addEventListener('click', () => {
       this.start = null;
       $('start-edit').hidden = true;
       this.recompute();
     });
+  }
 
-    $('best').addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-key]');
-      if (btn) { this.select(btn.dataset.key!); this.focusItem(btn.dataset.key!); }
+  private wireDialogs(): void {
+    const settings = $<HTMLDialogElement>('settings');
+    const openSettings = () => {
+      $<HTMLInputElement>('permit').value = this.settings.permit;
+      $<HTMLSelectElement>('radius').value = String(this.settings.radius);
+      this.renderDataInfo();
+      settings.showModal();
+    };
+    $('open-settings').addEventListener('click', openSettings);
+    $('permit-hint-open').addEventListener('click', () => { openSettings(); $('permit').focus(); });
+    settings.addEventListener('close', () => {
+      const permit = $<HTMLInputElement>('permit').value.trim().toUpperCase().replace(/\s+/g, '');
+      const radius = Number($<HTMLSelectElement>('radius').value);
+      const changed = permit !== this.settings.permit || radius !== this.settings.radius;
+      this.settings.permit = permit;
+      this.settings.radius = radius;
+      saveSettings(this.settings);
+      if (changed) this.recompute();
     });
+    $('check-updates').addEventListener('click', () => this.checkForUpdates());
 
-    $('locate').addEventListener('click', () => this.locate());
-    this.wireSearch();
-    this.wireSettings();
+    $('map-key').addEventListener('click', () => $<HTMLDialogElement>('legend').showModal());
+
+    // A tap on the dimmed backdrop closes any sheet.
+    for (const dlg of document.querySelectorAll<HTMLDialogElement>('dialog')) {
+      dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    }
   }
 
   /** The panel covers the bottom (phone) or left (desktop) of the map; keep the map's center out from under it. */
@@ -193,7 +315,8 @@ export class App {
     const update = () => {
       const r = sheet.getBoundingClientRect();
       const side = window.innerWidth >= 900;
-      this.mapView.setInsets({ top: 64, bottom: side ? 0 : window.innerHeight - r.top, left: side ? r.right : 0 });
+      // On phones, leave room for the color key that sits above the sheet.
+      this.mapView.setInsets({ top: 64, bottom: side ? 0 : window.innerHeight - r.top + 42, left: side ? r.right : 0 });
     };
     new ResizeObserver(update).observe(sheet);
     window.addEventListener('resize', update);
@@ -205,7 +328,7 @@ export class App {
     if (!('geolocation' in navigator)) return;
     btn.classList.add('busy');
     navigator.geolocation.getCurrentPosition(
-      (pos) => { btn.classList.remove('busy'); this.setSpot([pos.coords.longitude, pos.coords.latitude]); },
+      (pos) => { btn.classList.remove('busy'); this.select(null); this.setSpot([pos.coords.longitude, pos.coords.latitude]); },
       (err) => { btn.classList.remove('busy'); this.toast(err.code === err.PERMISSION_DENIED ? 'Location is off for this site. Search for an address instead.' : "Couldn't get your location."); },
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 },
     );
@@ -255,29 +378,6 @@ export class App {
     document.addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('#search')) close(); });
   }
 
-  private wireSettings(): void {
-    const dlg = $<HTMLDialogElement>('settings');
-    const open = () => {
-      $<HTMLInputElement>('permit').value = this.settings.permit;
-      $<HTMLSelectElement>('radius').value = String(this.settings.radius);
-      this.renderDataInfo();
-      dlg.showModal();
-    };
-    $('open-settings').addEventListener('click', open);
-    $('permit-hint-open').addEventListener('click', () => { open(); $('permit').focus(); });
-    $('settings-done').addEventListener('click', () => dlg.close());
-    dlg.addEventListener('close', () => {
-      const permit = $<HTMLInputElement>('permit').value.trim().toUpperCase().replace(/\s+/g, '');
-      const radius = Number($<HTMLSelectElement>('radius').value);
-      const changed = permit !== this.settings.permit || radius !== this.settings.radius;
-      this.settings.permit = permit;
-      this.settings.radius = radius;
-      saveSettings(this.settings);
-      if (changed) this.recompute();
-    });
-    $('check-updates').addEventListener('click', () => this.checkForUpdates());
-  }
-
   private async checkForUpdates(): Promise<void> {
     const out = $('update-result');
     out.textContent = 'Checking…';
@@ -313,26 +413,17 @@ export class App {
 
   // ---------- rendering
 
+  private renderKey(): void {
+    $('map-key').innerHTML = (Object.entries(KEY_WORD) as [Status, string][])
+      .map(([s, word]) => `<span><i style="--c:${COLORS[s]}"></i>${word}</span>`).join('');
+    $('legend-list').innerHTML = LEGEND.map(({ status, title, text, dashed }) =>
+      `<li><i${dashed ? ' class="dashed"' : ''} style="--c:${COLORS[status]}"></i><span><b>${title}</b>${esc(text)}</span></li>`).join('');
+  }
+
   private renderStay(): void {
     const stay = this.stay();
-    const now = laNow();
-    const today = dayOfMoment(now);
-    const endDay = dayOfMoment(this.end);
-
-    const days = [today + 1, today + 2, today + 3, today + 4, today + 7];
-    const label = (d: number, i: number) => (i === 0 ? 'Tomorrow' : i === 4 ? '1 week' : WEEKDAY_SHORT[weekdayOf(d)]);
-    $('chips').innerHTML = days.map((d, i) => `<button type="button" class="chip${d === endDay ? ' on' : ''}" data-day="${d}">${label(d, i)}</button>`).join('')
-      + `<button type="button" class="chip${days.includes(endDay) ? '' : ' on'}" data-day="pick">${days.includes(endDay) ? 'Other…' : esc(formatDay(endDay))}</button>`;
-
-    $('end-label').textContent = returnLabel(stay.end);
-    const timeSel = $<HTMLSelectElement>('end-time');
-    const mins = minutesOfMoment(this.end);
-    if (![...timeSel.options].some((o) => Number(o.value) === mins)) {
-      timeSel.insertAdjacentHTML('beforeend', `<option value="${mins}">${esc(formatTime(mins))}</option>`);
-    }
-    timeSel.value = String(mins);
-    $('start-label').textContent = this.start === null ? `Starting now, ${formatTime(minutesOfMoment(now))}` : `Starting ${formatMoment(this.start)}`;
-    $('stay-length').textContent = stayLength(stay);
+    $('end-label').textContent = `Until ${returnLabel(stay.end).replace(' · ', ', ')}`;
+    $('stay-meta').textContent = `${this.start === null ? 'From now' : `From ${formatMoment(this.start)}`} · ${stayLength(stay)}`;
     $('warn72').hidden = stay.end - stay.start < SEVENTY_TWO_HOURS;
     $('permit-hint').hidden = this.settings.permit !== '';
     $('holidays').innerHTML = this.holidayNote(stay);
@@ -342,21 +433,83 @@ export class App {
     $('summary').innerHTML = order.filter((s) => near.counts[s] > 0)
       .map((s) => `<span class="count"><i style="background:${COLORS[s]}"></i>${near.counts[s]} ${STATUS_WORD[s].toLowerCase()}</span>`).join('')
       || '<span class="count">Nothing mapped here</span>';
-    $('radius-note').textContent = `within ${this.settings.radius} m of your spot`;
+    $('radius-note').textContent = `within ${this.settings.radius} m of your pin`;
 
-    const row = (item: Item, dist: number) =>
-      `<li><button type="button" data-key="${esc(item.key)}"><i class="dot" style="background:${COLORS[item.status]}"></i>`
-      + `<span><b>${esc(item.label)}</b><small>${esc(item.headline)}</small></span>`
-      + `<em>${dist < 15 ? 'here' : `${Math.round(dist / 10) * 10} m`}</em></button></li>`;
-    const best = near.best.slice(0, 6);
-    if (best.length) {
-      $('best-title').textContent = 'Clear the whole time';
-      $('best').innerHTML = best.map((x) => row(x.item, x.dist)).join('');
+    const row = (x: { item: Item; dist: number }) =>
+      `<li><button type="button" data-key="${esc(x.item.key)}"><i class="dot" style="background:${COLORS[x.item.status]}"></i>`
+      + `<span><b>${esc(x.item.label)}</b><small>${esc(x.item.headline)}</small></span>`
+      + `<em>${distWord(x.dist)}</em></button></li>`;
+    const rows = (list: { item: Item; dist: number }[]) => list.map(row).join('');
+
+    // Lead with the curb under the pin when there is one; otherwise with the best spot nearby.
+    const hereKeys = new Set(near.here.map((x) => x.item.key));
+    const best = near.best.filter((x) => !hereKeys.has(x.item.key));
+    const fallback = near.fallback.filter((x) => !hereKeys.has(x.item.key));
+    const spots = (n: number) => `${n} ${n === 1 ? 'spot' : 'spots'}`;
+    let title: string, more: string, peek: typeof best, moreTitle: string, moreRows: typeof best;
+    if (near.here.length) {
+      title = 'At your pin';
+      peek = near.here;
+      more = best.length ? `${best.length} clear nearby` : 'Nearby';
+      moreTitle = best.length ? 'Clear the whole time nearby' : fallback.length ? 'Nothing certain nearby. Worth checking:' : 'Nothing clear nearby';
+      moreRows = best.length ? best.slice(0, 6) : fallback.slice(0, 5);
+    } else if (best.length) {
+      title = `${spots(best.length)} clear the whole time`;
+      peek = best.slice(0, 1);
+      more = best.length > 1 ? 'Show all' : 'More';
+      moreTitle = best.length > 1 ? 'More clear spots' : '';
+      moreRows = best.slice(1, 6);
+    } else if (fallback.length) {
+      title = 'Nothing certain nearby';
+      peek = fallback.slice(0, 1);
+      more = 'Show all';
+      moreTitle = fallback.length > 1 ? 'Also worth checking' : '';
+      moreRows = fallback.slice(1, 5);
     } else {
-      $('best-title').textContent = near.fallback.length ? 'Nothing certain nearby. Worth checking:' : 'Nothing clear nearby';
-      $('best').innerHTML = near.fallback.slice(0, 5).map((x) => row(x.item, x.dist)).join('')
-        || `<li class="empty">Try a shorter stay, a wider radius, or another spot.</li>`;
+      title = 'Nothing clear nearby';
+      peek = [];
+      more = 'More';
+      moreTitle = '';
+      moreRows = [];
     }
+    $('answer-title').textContent = title;
+    $('answer-more').textContent = more;
+    $('answer-list').innerHTML = rows(peek) || '<li class="empty">Try a shorter stay, a wider radius, or another spot.</li>';
+    $('more-title').textContent = moreRows.length || near.here.length ? moreTitle : '';
+    $('more-list').innerHTML = rows(moreRows) || (near.here.length ? '<li class="empty">Try a shorter stay, a wider radius, or another spot.</li>' : '');
+
+    if ($<HTMLDialogElement>('when').open) this.renderWhen();
+  }
+
+  private renderWhen(): void {
+    const stay = this.stay();
+    const today = dayOfMoment(laNow());
+    const startDay = dayOfMoment(stay.start);
+    const endDay = dayOfMoment(stay.end);
+    const mins = minutesOfMoment(this.end);
+    $('when-sub').textContent = `${returnLabel(stay.end)} · ${stayLength(stay)}`;
+
+    const days = Array.from({ length: PICKER_DAYS }, (_, i) => today + i);
+    $('days').innerHTML = days.slice(0, 7).map((d) => `<span class="dow" aria-hidden="true">${WEEKDAY_SHORT[weekdayOf(d)]!.charAt(0)}</span>`).join('')
+      + days.map((d) => {
+        const cls = [d === startDay ? 'start' : '', d === endDay ? 'end' : '', d > startDay && d < endDay ? 'in' : ''].filter(Boolean).join(' ');
+        const label = `${formatDay(d)}${d === today ? ', today' : ''}`;
+        return `<button type="button" data-day="${d}"${cls ? ` class="${cls}"` : ''}${d < startDay ? ' disabled' : ''}`
+          + ` aria-label="${label}" aria-pressed="${d === endDay}"><span>${ymd(d).day}</span></button>`;
+      }).join('');
+
+    const later = $('later-date');
+    const beyond = endDay >= today + PICKER_DAYS;
+    later.textContent = beyond ? formatDay(endDay) : 'Later date';
+    later.classList.toggle('on', beyond);
+
+    const presets = TIME_PRESETS.some(([m]) => m === mins) ? TIME_PRESETS : [...TIME_PRESETS, [mins, formatTime(mins)] as [number, string]].sort((a, b) => a[0] - b[0]);
+    $('times').innerHTML = presets.map(([m, word]) => {
+      const past = moment(endDay, m) <= stay.start;
+      return `<button type="button" class="chip${m === mins ? ' on' : ''}" data-min="${m}" aria-pressed="${m === mins}"${past ? ' disabled' : ''}>${word}</button>`;
+    }).join('') + '<button type="button" class="chip" data-min="other">Other time</button>';
+
+    $('start-label').textContent = this.start === null ? `Starting now, ${formatTime(minutesOfMoment(stay.start))}` : `Starting ${formatMoment(this.start)}`;
   }
 
   private holidayNote(stay: Stay): string {
@@ -380,47 +533,88 @@ export class App {
     const item = this.ev.items.get(key);
     const box = $('detail');
     if (!item) { box.innerHTML = '<p>That spot is no longer in the data.</p>'; return; }
+    const stay = this.ev.stay;
     const sides = item.sides;
+    const color = COLORS[item.status];
+    const sideOf = (side: string | undefined) => (item.city === 'la' && side ? ` (${esc(side)})` : '');
+
+    const last = sides.map(({ verdict }) => verdict.sweeps?.last).filter(Boolean).sort((a, b) => b!.end - a!.end)[0];
+    const next = sides.map(({ verdict }) => verdict.sweeps?.next).filter(Boolean).sort((a, b) => a!.start - b!.start)[0];
+    const during = sides.flatMap(({ verdict, curb }) => (verdict.sweeps?.during ?? []).map((e) => ({ e, side: curb.side })))
+      .sort((a, b) => a.e.start - b.e.start);
+    const skipped = sides.flatMap(({ verdict }) => verdict.sweeps?.skipped ?? []);
+    const hasSchedule = sides.some(({ curb }) => curb.schedules.length > 0);
+
+    // Three key facts: the sweep that matters, the permit situation, distance from the pin.
+    const sweepStat = during[0]
+      ? `<div class="bad"><dt>Swept</dt><dd>${esc(eventDay(during[0].e))}<small>${esc(eventHours(during[0].e))}</small></dd></div>`
+      : next
+        ? `<div><dt>Next sweep</dt><dd>${esc(eventDay(next))}<small>${esc(eventHours(next))}</small></dd></div>`
+        : `<div><dt>Next sweep</dt><dd>${hasSchedule ? 'None soon' : 'No data'}<small>${hasSchedule ? 'for months' : 'no schedule'}</small></dd></div>`;
+    const dist = distanceTo(item, this.spot);
+    const stats = `<dl class="stats">${sweepStat}${this.permitStat(sides)}`
+      + `<div><dt>Distance</dt><dd>${distWord(dist)}<small>${dist <= HERE_M ? 'at your pin' : 'from your pin'}</small></dd></div></dl>`;
+
     const sections: string[] = [];
 
+    if (hasSchedule && (last || next || during.length || skipped.length)) {
+      type Point = { at: number; cls: string; label: string; when: string; note?: string };
+      const points: Point[] = [];
+      if (last) points.push({ at: last.start, cls: '', label: 'Last sweep', when: sweepLabel(last) });
+      points.push({ at: stay.start, cls: 'you', label: 'You park', when: this.start === null ? `Now, ${formatTime(minutesOfMoment(stay.start))}` : formatMoment(stay.start) });
+      for (const { e, side } of during) points.push({ at: e.start, cls: 'bad', label: `Swept${sideOf(side)}`, when: sweepLabel(e) });
+      for (const e of skipped) points.push({ at: e.start, cls: '', label: `Skipped: ${e.holiday!.name}`, when: sweepLabel(e) });
+      points.push({ at: stay.end, cls: 'you', label: "You're back", when: returnLabel(stay.end).replace(' · ', ', ') });
+      if (next) points.push({ at: next.start, cls: '', label: 'Next sweep', when: sweepLabel(next), note: next.holiday ? 'may be skipped: holiday not yet confirmed' : undefined });
+      points.sort((a, b) => a.at - b.at);
+      sections.push(`<h3 class="label">Your stay</h3><ol class="stayline" style="--c:${color}">${points.map((p) => {
+        const seg = p.at >= stay.start && p.at < stay.end ? ' seg' : '';
+        const cls = `${p.cls}${seg}`.trim();
+        return `<li${cls ? ` class="${cls}"` : ''}><i></i><span>${esc(p.label)}</span><b>${esc(p.when)}${p.note ? `<small>${esc(p.note)}</small>` : ''}</b></li>`;
+      }).join('')}</ol>`);
+    }
+
     if (item.city === 'la' && sides.length > 1) {
-      sections.push(`<h3>Each side</h3><ul class="sides">${sides.map(({ curb, verdict }) =>
+      sections.push(`<h3 class="label">Each side</h3><ul class="sides">${sides.map(({ curb, verdict }) =>
         `<li><i class="dot" style="background:${COLORS[verdict.status]}"></i><span><b>${esc(curb.side ?? curb.label)}</b>${esc(verdict.headline)}</span></li>`).join('')}</ul>
         <p class="hint">The city's data doesn't say which side is which. The posted sign does.</p>`);
     }
 
     const schedules = sides.flatMap(({ curb }) => curb.schedules.map((s) => ({ s, side: curb.side })));
     if (schedules.length) {
-      sections.push(`<h3>Schedule</h3><ul class="plain">${schedules.map(({ s, side }) =>
+      sections.push(`<h3 class="label">Schedule</h3><ul class="plain">${schedules.map(({ s, side }) =>
         `<li>${item.city === 'la' && side ? `${esc(side)}: ` : ''}${esc(describeSchedule(s))}<small>City wording: “${esc(s.text)}”</small></li>`).join('')}</ul>`);
     }
 
-    const first = <T>(f: (v: Verdict) => T | null | undefined) => sides.map(({ verdict }) => f(verdict)).find((x) => x != null);
-    const last = sides.map(({ verdict }) => verdict.sweeps?.last).filter(Boolean).sort((a, b) => b!.end - a!.end)[0];
-    const next = sides.map(({ verdict }) => verdict.sweeps?.next).filter(Boolean).sort((a, b) => a!.start - b!.start)[0];
-    const during = sides.flatMap(({ verdict, curb }) => (verdict.sweeps?.during ?? []).map((e) => ({ e, side: curb.side })));
-    const timeline: string[] = [];
-    if (last) timeline.push(`<li><span>Last sweep before you park</span>${esc(sweepLabel(last))}</li>`);
-    for (const { e, side } of during) timeline.push(`<li class="bad"><span>Swept while you're parked${item.city === 'la' && side ? ` (${esc(side)})` : ''}</span>${esc(sweepLabel(e))}</li>`);
-    const skipped = sides.flatMap(({ verdict }) => verdict.sweeps?.skipped ?? []);
-    for (const e of skipped) timeline.push(`<li><span>Skipped for ${esc(e.holiday!.name)}</span>${esc(sweepLabel(e))}</li>`);
-    if (next) timeline.push(`<li><span>Next sweep after you return</span>${esc(sweepLabel(next))}${next.holiday ? ' <small>(may be skipped: holiday not yet confirmed)</small>' : ''}</li>`);
-    if (timeline.length) sections.push(`<h3>Timeline</h3><ul class="timeline">${timeline.join('')}</ul>`);
-
-    const permit = first((v) => v.permit);
-    const curb0 = sides[0]!.curb;
-    if (permit) sections.push(`<h3>Permit</h3><p>${esc(permit.reason)}</p>`);
+    const permit = sides.map(({ verdict }) => verdict.permit).find((p) => p != null);
+    if (permit) sections.push(`<h3 class="label">Permit</h3><p>${esc(permit.reason)}</p>`);
 
     const reasons = [...new Set(sides.flatMap(({ verdict }) => verdict.reasons))].filter((r) => r !== item.headline);
-    if (reasons.length) sections.push(`<h3>Worth knowing</h3><ul class="plain">${reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`);
+    if (reasons.length) sections.push(`<h3 class="label">Worth knowing</h3><ul class="plain">${reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`);
 
-    sections.push(`<h3>Source</h3><p class="source">${esc(this.sourceLine(curb0))}</p>`);
+    sections.push(`<h3 class="label">Source</h3><p class="source">${esc(this.sourceLine(sides[0]!.curb))}</p>`);
 
     box.innerHTML = `
-      <span class="pill" style="--c:${COLORS[item.status]}">${STATUS_WORD[item.status]}</span>
-      <h2>${esc(item.headline)}</h2>
-      <p class="place"><b>${esc(item.label)}</b>${item.detail ? `<small>${esc(item.detail)}</small>` : ''}</p>
+      <span class="pill" style="--c:${color}">${STATUS_WORD[item.status]}</span>
+      <h2>${esc(item.label)}</h2>
+      <p class="sub">${esc([item.detail, item.city === 'la' ? 'Los Angeles' : 'West Hollywood'].filter(Boolean).join(' · '))}</p>
+      <p class="verdict">${esc(item.headline)}</p>
+      ${stats}
       ${sections.join('')}`;
+  }
+
+  private permitStat(sides: { curb: CurbProps; verdict: Verdict }[]): string {
+    const cell = (value: string, note: string) => `<div><dt>Permit</dt><dd>${esc(value)}<small>${esc(note)}</small></dd></div>`;
+    const curb = sides[0]!.curb;
+    if (curb.city === 'la') {
+      const ppd = sides.map((s) => s.curb.laPpd).find(Boolean);
+      return ppd ? cell(`PPD ${ppd}`, 'hours unpublished') : cell('No district', 'on LADOT map');
+    }
+    const permit = sides[0]!.verdict.permit;
+    if (curb.permit === null) return cell('None listed', 'check the sign');
+    if (!curb.permit || !permit) return cell('Unknown', 'no permit data');
+    const note = permit.kind === 'blocked' ? 'not for you' : permit.kind === 'allowed' ? 'fine for this stay' : 'check the sign';
+    return cell(curb.permit.district, note);
   }
 
   private sourceLine(curb: CurbProps): string {

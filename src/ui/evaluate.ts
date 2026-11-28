@@ -92,8 +92,13 @@ export function distanceTo(item: Item, p: LonLat): number {
   return insideRings(xy, item.shape.rings) ? 0 : distanceToRings(xy, item.shape.rings);
 }
 
+/** A curb or route this close to the pin counts as "at your pin". */
+export const HERE_M = 15;
+
 export interface Nearby {
   counts: Record<Status, number>;
+  /** What's at the pin itself, nearest first: at most two (e.g. both sides of a street). */
+  here: { item: Item; dist: number }[];
   best: { item: Item; dist: number }[];
   fallback: { item: Item; dist: number }[];
 }
@@ -112,7 +117,8 @@ export function nearby(ev: Evaluation, spot: LonLat, radius: number): Nearby {
     .filter((x) => x.item.status === 'clear')
     .sort((a, b) => (b.item.clearUntil ?? Infinity) - (a.item.clearUntil ?? Infinity) || a.dist - b.dist));
   const fallback = dedupe(within.filter((x) => x.item.status === 'check').sort((a, b) => a.dist - b.dist));
-  return { counts, best, fallback };
+  const here = dedupe(within.filter((x) => x.dist <= HERE_M).sort((a, b) => a.dist - b.dist)).slice(0, 2);
+  return { counts, here, best, fallback };
 }
 
 /** A street side split into several curb pieces should be listed once, at its nearest piece. */

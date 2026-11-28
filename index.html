@@ -28,72 +28,95 @@
     </header>
 
     <section id="sheet" class="sheet">
-      <button id="sheet-handle" class="handle" type="button" aria-label="Show or hide the panel"><span></span></button>
+      <button id="map-key" class="map-key" type="button" aria-haspopup="dialog" aria-label="What the map colors mean"></button>
 
-      <div id="stay-view">
-        <div class="stay-head">
-          <div>
-            <p class="eyebrow">Parking until</p>
-            <p class="until"><span id="end-label"></span></p>
-          </div>
-          <button id="open-settings" class="round-btn small" type="button" aria-label="Settings and data sources">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      <div id="sheet-body" class="sheet-body">
+        <button id="sheet-handle" class="handle" type="button" aria-label="Show more" aria-expanded="false"><span></span></button>
+
+        <div id="stay-view">
+          <button id="stay-row" class="stay-row" type="button" aria-haspopup="dialog">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span class="stay-text"><b id="end-label"></b><small id="stay-meta"></small></span>
+            <svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
+          <p id="warn72" class="warn" hidden>Over 72 hours. LA and West Hollywood can ticket or tow a car left in one spot that long, whatever the sweeping schedule.</p>
+
+          <div class="answer">
+            <div class="answer-head">
+              <h2 id="answer-title"></h2>
+              <button id="answer-more" class="link peek-only" type="button"></button>
+            </div>
+            <ol id="answer-list" class="list"></ol>
+          </div>
+
+          <div class="more">
+            <h3 id="more-title" class="label"></h3>
+            <ol id="more-list" class="list"></ol>
+            <div class="summary-row">
+              <div id="summary" class="summary"></div>
+              <p id="radius-note" class="muted"></p>
+            </div>
+            <p id="holidays" class="note"></p>
+            <p id="permit-hint" class="note" hidden>Have a West Hollywood residential permit? <button id="permit-hint-open" class="link" type="button">Add it</button> so your district's blocks count as open to you.</p>
+            <button id="open-settings" class="row-link" type="button">
+              <span>Settings and data sources</span>
+              <svg viewBox="0 0 8 12" aria-hidden="true"><path d="M1.5 1.5 6 6l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
         </div>
 
-        <div id="chips" class="chips" role="group" aria-label="Return day"></div>
-        <div id="end-edit" class="edit-row" hidden>
-          <label>Return <input id="end-input" type="datetime-local" /></label>
+        <div id="detail-view" hidden>
+          <button id="back" class="round-btn small close" type="button" aria-label="Back to all spots">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <article id="detail" class="detail"></article>
         </div>
-
-        <div class="stay-meta">
-          <label class="time-pick">Back by
-            <select id="end-time" aria-label="Return time">
-              <option value="480">8 am</option>
-              <option value="720">noon</option>
-              <option value="1080">6 pm</option>
-              <option value="1260">9 pm</option>
-              <option value="1439">end of day</option>
-            </select>
-          </label>
-          <span class="sep">·</span>
-          <span id="stay-length"></span>
-        </div>
-        <div class="stay-meta">
-          <span id="start-label"></span>
-          <button id="start-change" class="link" type="button">Change</button>
-        </div>
-        <div id="start-edit" class="edit-row" hidden>
-          <label>Start <input id="start-input" type="datetime-local" /></label>
-          <button id="start-now" class="link" type="button">Use now</button>
-        </div>
-
-        <p id="permit-hint" class="note" hidden>Have a West Hollywood residential permit? <button id="permit-hint-open" class="link" type="button">Add it</button> so your district's blocks count as open to you.</p>
-        <p id="warn72" class="warn" hidden>Over 72 hours. LA and West Hollywood can ticket or tow a car left in one spot that long, whatever the sweeping schedule.</p>
-        <p id="holidays" class="note"></p>
-
-        <div class="summary-row">
-          <div id="summary" class="summary"></div>
-          <p id="radius-note" class="muted"></p>
-        </div>
-
-        <h2 id="best-title" class="list-title"></h2>
-        <ol id="best" class="list"></ol>
-      </div>
-
-      <div id="detail-view" hidden>
-        <button id="back" class="link back" type="button">← All spots</button>
-        <article id="detail" class="detail"></article>
       </div>
     </section>
 
     <div id="toast" class="toast" role="status" hidden></div>
 
-    <dialog id="settings" class="settings">
+    <dialog id="when" class="sheet-dlg" aria-labelledby="when-title">
       <form method="dialog">
-        <h2>Settings</h2>
+        <h2 id="when-title">Back by</h2>
+        <p id="when-sub" class="muted"></p>
+        <div id="days" class="days" role="group" aria-label="Return day"></div>
+        <div class="days-foot">
+          <button id="later-date" class="link" type="button">Later date</button>
+          <input id="end-date" class="inline-input" type="date" aria-label="Return date" hidden />
+        </div>
+        <div id="times" class="chips wrap" role="group" aria-label="Return time"></div>
+        <input id="end-time" class="inline-input" type="time" aria-label="Return time" hidden />
+        <div class="start-row">
+          <span id="start-label"></span>
+          <button id="start-change" class="link" type="button">Change</button>
+        </div>
+        <div id="start-edit" class="edit-row" hidden>
+          <input id="start-input" class="inline-input" type="datetime-local" aria-label="Start" />
+          <button id="start-now" class="link" type="button">Use now</button>
+        </div>
+        <button class="primary" value="done">Done</button>
+      </form>
+    </dialog>
+
+    <dialog id="legend" class="sheet-dlg" aria-labelledby="legend-title">
+      <form method="dialog">
+        <h2 id="legend-title">What the colors mean</h2>
+        <ul id="legend-list" class="legend"></ul>
+        <ul class="legend shapes">
+          <li><i class="area"></i><span>LA routes are shaded areas, because the city maps routes, not curbs. West Hollywood curbs are lines, one per side of the street.</span></li>
+          <li><i class="ppd"></i><span>A dashed gray outline is an LA permit district (PPD). LADOT doesn't publish its hours.</span></li>
+        </ul>
+        <p class="muted">Green only means certain. Anything less, like an unconfirmed holiday or two city maps that disagree, shows as Check. Posted signs are the final word.</p>
+        <button class="primary" value="done">Got it</button>
+      </form>
+    </dialog>
+
+    <dialog id="settings" class="sheet-dlg" aria-labelledby="settings-title">
+      <form method="dialog">
+        <h2 id="settings-title">Settings</h2>
         <label class="field">Your residential permit
-          <input id="permit" type="text" inputmode="text" autocapitalize="characters" placeholder="e.g. 3R" maxlength="6" />
+          <input id="permit" type="text" inputmode="text" autocapitalize="characters" placeholder="3R" maxlength="6" />
           <small>West Hollywood blocks in your district count as open to you. Leave empty if you have none.</small>
         </label>
         <label class="field">Nearby means within
@@ -105,17 +128,7 @@
           </select>
         </label>
 
-        <h3>How to read the map</h3>
-        <ul class="legend">
-          <li><i style="background:#00A383"></i><span><b>Clear</b> No sweep during your whole stay, and no permit rule against you.</span></li>
-          <li><i class="dashed" style="background:#D7263D"></i><span><b>Swept</b> Swept while you're parked. Curbs are dashed and labeled with the day.</span></li>
-          <li><i style="background:#E89B00"></i><span><b>Check</b> Probably fine, but something is uncertain. Tap for the reason.</span></li>
-          <li><i style="background:#3B4252"></i><span><b>Permit only</b> Another district's permit hours overlap your stay.</span></li>
-          <li><i style="background:#9AA1AD"></i><span><b>No data</b> The city has no schedule for this block.</span></li>
-        </ul>
-        <p class="muted">Green only means certain. Anything less, like an unconfirmed holiday or two city maps that disagree, shows as Check. Posted signs are the final word.</p>
-
-        <h3>Data</h3>
+        <h3 class="label">Data</h3>
         <dl id="data-info" class="data-info"></dl>
         <button id="check-updates" class="secondary" type="button">Check LA for newer data</button>
         <p id="update-result" class="muted" aria-live="polite"></p>

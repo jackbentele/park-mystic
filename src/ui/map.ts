@@ -52,8 +52,16 @@ export class MapView {
       maxBounds: [[-118.75, 33.65], [-117.9, 34.4]],
     });
     this.map.touchZoomRotate.disableRotation();
-    // Top right, so the bottom panel never hides the OpenStreetMap credit.
+    // Top right, so the bottom panel never hides the OpenStreetMap credit. It shows on load, as
+    // OpenStreetMap asks, and folds to the (i) button on the first pan, zoom or tap.
     this.map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-right');
+    const fold = () => {
+      const attrib = container.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact');
+      attrib?.classList.remove('maplibregl-compact-show');
+      attrib?.removeAttribute('open');
+    };
+    this.map.once('zoomstart', fold);
+    this.map.once('click', fold);
     const el = document.createElement('div');
     el.className = 'pin';
     el.setAttribute('aria-label', 'Your spot');
@@ -91,7 +99,7 @@ export class MapView {
       id: 'la-fill', type: 'fill', source: 'la',
       paint: {
         'fill-color': statusColor(state),
-        'fill-opacity': ['case', ['boolean', ['feature-state', 'sel'], false], 0.42, 0.24],
+        'fill-opacity': ['case', ['boolean', ['feature-state', 'sel'], false], 0.5, 0.24],
       },
     }, beforeLabels);
     map.addLayer({
@@ -100,7 +108,7 @@ export class MapView {
         'line-color': statusColor(state),
         'line-width': ['interpolate', ['linear'], ['zoom'],
           12, ['case', ['boolean', ['feature-state', 'sel'], false], 2.5, 0.6],
-          16, ['case', ['boolean', ['feature-state', 'sel'], false], 4, 1.6]],
+          16, ['case', ['boolean', ['feature-state', 'sel'], false], 5, 1.6]],
         'line-opacity': 0.9,
       },
     }, beforeLabels);
@@ -122,7 +130,7 @@ export class MapView {
     }, beforeLabels);
     map.addLayer({
       id: 'weho-selected', type: 'line', source: 'weho', filter: ['==', ['get', 'k'], ''],
-      paint: { 'line-color': '#111827', 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 4, 16, 8, 18, 14, 19, 18], 'line-opacity': 0.35 },
+      paint: { 'line-color': '#111827', 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 5, 16, 10, 18, 17, 19, 22], 'line-opacity': 0.6 },
     }, 'weho-line');
 
     map.addLayer({
