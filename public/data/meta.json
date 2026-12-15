@@ -1,12 +1,12 @@
 {
- "generated": "2026-11-19T21:24:01.889Z",
+ "generated": "2026-12-15T11:31:22.314Z",
  "la": {
   "sweeping": {
    "name": "StreetsLA posted street sweeping routes",
    "url": "https://services1.arcgis.com/PTh9WC0Sf2WS7AAq/ArcGIS/rest/services/Posted_Street_Sweeping_Routes_Update/FeatureServer/0",
-   "lastEdited": "2026-10-19T22:30:38.538Z",
+   "lastEdited": "2026-12-10T17:04:13.377Z",
    "records": 871,
-   "hash": "59ce50bd7ae58f17"
+   "hash": "9d0fb8c4727adbe2"
   },
   "ppd": {
    "name": "LADOT Preferential Parking Districts",
@@ -49,7 +49,7 @@
   }
  },
  "checks": [
-  "LA: 871 route sides from \"Biweekly_Posted_Routes_20261019\"",
+  "LA: 871 route sides from \"Biweekly_Posted_Routes_20261210\"",
   "LA: 1 sides flagged",
   "LA: 154 permit districts; 230 route sides split at district edges into 1358 parts",
   "WeHo: 1000 curbs (954 swept, 46 permit-only blocks with no sweep line)",
